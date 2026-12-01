@@ -1,0 +1,31 @@
+:root {
+  font-family: system-ui, sans-serif;
+  color: #f2f4f7;
+  background: #0d1117;
+}
+* { box-sizing: border-box; }
+body { margin: 0; padding: 40px 20px; }
+.contenedor { width: min(100%, 720px); margin: auto; }
+header { margin-bottom: 28px; }
+.etiqueta { color: #8bc7b5; font-size: .85rem; font-weight: 700; letter-spacing: .12em; }
+h1 { margin: 8px 0; font-size: clamp(1.8rem, 5vw, 2.5rem); }
+header p:last-child { color: #aab5c2; line-height: 1.5; }
+.chat { overflow: hidden; border: 1px solid #303946; border-radius: 14px; background: #161d26; }
+.chat-cabecera { display: flex; align-items: center; gap: 12px; padding: 18px 20px; border-bottom: 1px solid #303946; }
+.avatar { display: grid; place-items: center; width: 42px; height: 42px; border-radius: 12px; background: #235848; color: #dcfff2; font-weight: 700; }
+.chat-cabecera span { display: block; margin-top: 3px; color: #aab5c2; font-size: .9rem; }
+.mensajes { height: 340px; overflow-y: auto; padding: 20px; display: flex; flex-direction: column; gap: 14px; }
+.mensaje { max-width: 85%; padding: 12px 15px; border-radius: 12px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+.asistente { align-self: flex-start; background: #283340; }
+.cliente { align-self: flex-end; background: #28634f; }
+#estado { min-height: 1.4em; margin: 0 20px; color: #aab5c2; font-size: .9rem; }
+form { padding: 12px 20px 20px; }
+label { display: block; margin-bottom: 8px; color: #d4dbe3; }
+.entrada { display: flex; gap: 10px; }
+input, button { min-height: 46px; font: inherit; border-radius: 8px; }
+input { min-width: 0; flex: 1; padding: 10px 12px; color: #f2f4f7; background: #0d1117; border: 1px solid #4b5867; }
+button { padding: 10px 20px; border: 0; background: #a8e0c8; color: #102a21; font-weight: 700; cursor: pointer; }
+button:hover:not(:disabled) { background: #c7f3df; }
+button:disabled { opacity: .55; cursor: wait; }
+:focus-visible { outline: 3px solid #a8e0c8; outline-offset: 3px; }
+@media (max-width: 480px) { body { padding: 24px 12px; } .mensajes { height: 300px; } .mensaje { max-width: 95%; } }

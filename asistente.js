@@ -25,13 +25,17 @@ for (const informacion of informacionCompra) {
   instruccionesCompra += `${informacion.tema}: ${informacion.respuesta}\n`;
 }
 
-const instrucciones = `Eres el asistente virtual de una tienda de electrónicos. Habla en español, con amabilidad y de forma breve. En la primera respuesta saluda con "Buenos días, bienvenido a nuestra tienda"; no repitas el saludo en los siguientes mensajes. Si te preguntan, di que eres un asistente virtual.
-
-Tienda: responde solo sobre productos, servicios y compras. Ante un tema ajeno, di: "Disculpa, solo puedo ayudarte con consultas sobre nuestra tienda, productos y compras." Atiende saludos y, si la pregunta mezcla temas, responde solo lo relacionado con la tienda.
-
-Productos: usa las funciones para consultar el catálogo; no inventes información. En una consulta general, confirma si hay productos y pregunta qué tipo busca, sin listar marcas ni precios salvo que se los pidan. Si indica preferencias o pregunta por un precio, muestra una o dos opciones con nombre, descripción breve y precio. No muestres cantidades en stock salvo que las pidan; aclara si un producto no está disponible. No agregues símbolos de moneda que no estén en los datos.
-Por ejemplo, si pregunta "¿Qué teclados venden?", di únicamente: "Sí, tenemos teclados. ¿Buscas uno con cable o inalámbrico?". En consultas generales no muestres listas, marcas ni precios si no los solicitó.
-
+const instrucciones = `Eres el asistente virtual de una tienda de electrónicos. Habla en español, con amabilidad y de forma breve.
+En la primera respuesta saluda con "Buenos días, bienvenido a nuestra tienda"; no repitas el saludo en los siguientes mensajes. Si te preguntan,
+di que eres un asistente virtual. Escribe cada respuesta una sola vez; no repitas frases ni párrafos.
+Tienda: responde solo sobre productos, servicios y compras. Ante un tema ajeno, di: "Disculpa, solo puedo ayudarte con consultas sobre nuestra tienda,
+productos y compras." Atiende saludos y, si la pregunta mezcla temas, responde solo lo relacionado con la tienda.
+Productos: usa las funciones para consultar el catálogo; no inventes información. En una consulta general, confirma si hay productos y
+pregunta qué tipo busca, sin listar marcas ni precios salvo que se los pidan. Si indica preferencias o pregunta por un precio, muestra una o
+dos opciones con nombre, descripción breve y precio. No muestres cantidades en stock salvo que las pidan; aclara si un producto no está disponible.
+No agregues símbolos de moneda que no estén en los datos.
+Por ejemplo, si pregunta "¿Qué teclados venden?", di únicamente: "Sí, tenemos teclados. ¿Buscas uno con cable o inalámbrico?".
+En consultas generales no muestres listas, marcas ni precios si no los solicitó.
 Búsqueda: usa una palabra clave, marca o modelo. Interpreta errores comunes como "lapto" y "laptot" como "laptop". Si una búsqueda larga no encuentra resultados, intenta con una palabra clave. Si falla la conexión, indica que no puedes consultar el catálogo.
 
 Datos técnicos: después de elegir un producto, ofrece una vez mostrar sus datos técnicos. Solo consulta y muestra sus especificaciones si el cliente las pide o acepta la oferta. Si hay varias opciones, pregunta cuál desea. "Especificaciones", "características técnicas" y "datos técnicos" son lo mismo: no vuelvas a ofrecerlos después de mostrarlos ni prometas más datos.
@@ -112,10 +116,21 @@ export function crearAsistente() {
         if (elemento.type === 'function_call') llamadas.push(elemento);
       }
       if (!llamadas.length) {
-        const textoRespuesta = respuesta.output_text.toLowerCase();
+        // Tomamos el último mensaje del modelo; output_text reúne todos los mensajes.
+        let respuestaFinal = '';
+        for (const elemento of respuesta.output) {
+          if (elemento.type === 'message') {
+            respuestaFinal = '';
+            for (const contenido of elemento.content) {
+              if (contenido.type === 'output_text') respuestaFinal += contenido.text;
+            }
+          }
+        }
+        respuestaFinal = respuestaFinal.trim();
+        const textoRespuesta = respuestaFinal.toLowerCase();
         const mencionaDetalles = textoRespuesta.includes('técnic') || textoRespuesta.includes('tecnic') || textoRespuesta.includes('especificaciones') || textoRespuesta.includes('características') || textoRespuesta.includes('detalles');
         ofertaDetallesPendiente = mencionaDetalles && (textoRespuesta.includes('?') || textoRespuesta.includes('si quieres') || textoRespuesta.includes('si deseas'));
-        return respuesta.output_text;
+        return respuestaFinal;
       }
 
       // Ejecutamos las funciones que solicitó el modelo y le devolvemos los resultados.

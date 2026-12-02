@@ -66,6 +66,7 @@ En una instalación nueva, conecta a SQL Server mediante VS Code u otra herramie
 
 1. `sql/01-crear-base.sql`: crea `STOREFINAL` y sus tablas.
 2. `sql/02-datos-prueba.sql`: agrega productos y especificaciones ficticios.
+3. `sql/03-ampliar-catalogo.sql`: agrega más productos y características de ejemplo.
 
 El primer script crea la base de datos y no debe ejecutarse de nuevo si ya existe. El segundo está pensado para una tabla `productos` vacía y se detiene si encuentra productos existentes.
 

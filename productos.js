@@ -2,9 +2,14 @@ import sql from 'mssql';
 import { conectarBD } from './conexion.js';
 
 export async function buscarProductos(consulta, precioMinimo = null, precioMaximo = null) {
+  let busqueda = consulta.trim();
+  const sinonimos = ['lapto', 'laptop', 'portatil', 'portátil', 'notebook'];
+  if (sinonimos.includes(busqueda.toLowerCase())) busqueda = 'laptop';
+  if (busqueda.toLowerCase() === 'teclados') busqueda = 'teclado';
+
   const conexion = await conectarBD();
   const resultado = await conexion.request()
-    .input('consulta', sql.NVarChar(150), consulta.trim())
+    .input('consulta', sql.NVarChar(150), busqueda)
     .input('precioMinimo', sql.Decimal(10, 2), precioMinimo)
     .input('precioMaximo', sql.Decimal(10, 2), precioMaximo)
     .query(`

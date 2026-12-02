@@ -1,0 +1,516 @@
+EXPLICACIÓN TÉCNICA DEL CHATBOT DE TIENDA
+=========================================
+
+1. ¿QUÉ HACE EL PROYECTO?
+-------------------------
+
+El proyecto implementa un chatbot para una tienda de productos electrónicos.
+El cliente puede conversar desde una página web o desde la terminal para
+consultar productos, precios y características técnicas.
+
+La aplicación combina tres componentes:
+
+- Node.js y Express reciben los mensajes y coordinan la aplicación.
+- SQL Server almacena productos, especificaciones y consultas realizadas.
+- Microsoft Foundry proporciona el modelo que interpreta los mensajes y
+  redacta las respuestas.
+
+El modelo no consulta directamente SQL Server. La aplicación le ofrece
+funciones y, cuando necesita información, ejecuta esas funciones en el servidor.
+
+El recorrido general es:
+
+  Cliente
+     ↓
+  Interfaz web
+     ↓
+  Servidor Express
+     ↓
+  Asistente de Foundry
+     ↓
+  Funciones de productos y especificaciones
+     ↓
+  SQL Server: STOREFINAL
+
+Para explicar el desarrollo se puede seguir este orden: primero la base de
+datos, después la conexión y las consultas, luego el asistente y finalmente
+la interfaz.
+
+2. BASE DE DATOS: STOREFINAL
+-----------------------------
+
+Primero se diseñó la base de datos y se definieron las relaciones entre
+las tablas. Los scripts se encuentran en la carpeta sql del proyecto.
+
+2.1. Archivo sql/01-crear-base.sql
+
+Este archivo crea la base de datos STOREFINAL y las tres tablas principales.
+
+Tabla productos:
+
+Guarda la información general de cada artículo:
+- id: identificador único.
+- categoria, marca y modelo: identifican los productos y permiten buscarlos.
+- descripcion: explica brevemente el producto.
+- garantia: tiempo de garantía en meses.
+- stock: cantidad de unidades.
+- fotografia: ruta o dirección opcional de una imagen.
+- metodopago: método de pago registrado para el producto.
+- precio: importe del producto.
+- disponible: indica si el producto está disponible.
+
+El identificador se definió así:
+
+  id INT IDENTITY(1,1) PRIMARY KEY
+
+IDENTITY(1,1) hace que SQL Server genere automáticamente el número de cada
+producto. PRIMARY KEY garantiza que cada identificador sea único.
+
+Tabla especificaciones:
+
+Almacena las características técnicas de cada producto. Tiene los campos
+id, idproducto, especificacion y valor. Un producto puede tener varias filas.
+Por ejemplo:
+
+  idproducto | especificacion | valor
+  1          | RAM            | 16 GB
+  1          | Pantalla       | 24 pulgadas
+
+La relación con productos se define con una clave foránea:
+
+  FOREIGN KEY (idproducto) REFERENCES productos(id)
+
+Así, cada especificación debe corresponder a un producto existente.
+
+Tabla consultados:
+
+Registra qué producto se consultó y en qué momento. También tiene una clave
+foránea hacia productos.
+
+El campo fechahora tiene un valor predeterminado:
+
+  fechahora DATETIME2 NOT NULL DEFAULT SYSDATETIME()
+
+Por eso, al insertar una consulta sin indicar la fecha, SQL Server guarda
+automáticamente la fecha y hora del servidor.
+
+2.2. Archivo sql/02-datos-prueba.sql
+
+Inserta el primer grupo de productos y sus especificaciones. Los datos son
+ficticios y sirven para demostrar el funcionamiento.
+
+Utiliza una transacción:
+
+  BEGIN TRANSACTION;
+  -- Inserciones
+  COMMIT TRANSACTION;
+
+La transacción permite ejecutar las inserciones como una operación conjunta.
+El script comprueba que la tabla productos esté vacía antes de agregar los
+datos iniciales.
+
+2.3. Archivo sql/03-ampliar-catalogo.sql
+
+Agrega más artículos ficticios, entre ellos laptops, periféricos, monitores e
+impresoras. Utiliza NOT EXISTS para evitar volver a insertar un producto o
+una especificación que ya esté presente. Esto permite ejecutar el script de
+ampliación nuevamente sin duplicar esos datos.
+
+3. CONFIGURACIÓN DEL PROYECTO
+------------------------------
+
+3.1. Archivo package.json
+
+Define el proyecto, sus dependencias y el comando principal. El proyecto usa
+módulos de JavaScript:
+
+  "type": "module"
+
+Esto permite importar dependencias de esta manera:
+
+  import express from 'express';
+
+Las dependencias principales son:
+- express: crea el servidor web.
+- mssql: conecta Node.js con SQL Server.
+- openai: envía solicitudes al modelo configurado en Foundry.
+- dotenv: carga las variables del archivo .env.
+
+También aparece microsoft-cognitiveservices-speech-sdk, que viene del
+trabajo anterior de voz. El flujo actual del chatbot de texto no lo utiliza.
+
+El comando npm start ejecuta node server.js.
+
+3.2. Archivos .env y .env.example
+
+El archivo .env contiene los datos de conexión reales: servidor, puerto,
+base de datos, usuario y contraseña de SQL Server; y URL base, clave y nombre
+del modelo de Foundry.
+
+Estos valores se cargan con:
+
+  import 'dotenv/config';
+
+Después se accede a ellos mediante process.env.
+
+El archivo .env está excluido de Git. .env.example es una plantilla sin
+claves reales que muestra las variables necesarias.
+
+4. CONEXIÓN CON SQL SERVER: conexion.js
+----------------------------------------
+
+El archivo conexion.js configura la conexión a la base de datos. La
+configuración reúne los valores cargados desde .env:
+
+  const configuracion = {
+    server: process.env.DB_SERVER || 'localhost',
+    port: Number(process.env.DB_PORT || 1434),
+    database: process.env.DB_DATABASE || 'STOREFINAL',
+    user: process.env.DB_USER,
+    password: process.env.DB_PASSWORD,
+    options: {
+      encrypt: true,
+      trustServerCertificate: true
+    }
+  };
+
+La función conectarBD() verifica que existan el usuario y la contraseña y
+luego abre o reutiliza la conexión administrada por la biblioteca mssql:
+
+  export async function conectarBD() {
+    if (!configuracion.user || !configuracion.password) {
+      throw new Error('Configura DB_USER y DB_PASSWORD en el archivo .env');
+    }
+    return sql.connect(configuracion);
+  }
+
+trustServerCertificate facilita la conexión con el SQL Server local. La
+configuración de certificados debe revisarse para un entorno real.
+
+5. BÚSQUEDA DE PRODUCTOS: productos.js
+----------------------------------------
+
+La función buscarProductos(consulta, precioMinimo, precioMaximo) busca por:
+- Categoría.
+- Marca.
+- Modelo.
+- Descripción.
+- Precio mínimo y máximo, cuando el cliente los indique.
+
+Antes de consultar se corrigen algunos términos frecuentes. Por ejemplo,
+si la búsqueda es lapto, portátil o notebook, se utiliza laptop. También se
+convierte teclados a teclado. El catálogo adicional se conserva en el script
+sql/03-ampliar-catalogo.sql para reproducirlo en otra computadora.
+
+La consulta utiliza parámetros:
+
+  .input('consulta', sql.NVarChar(150), busqueda)
+  .input('precioMinimo', sql.Decimal(10, 2), precioMinimo)
+  .input('precioMaximo', sql.Decimal(10, 2), precioMaximo)
+
+El texto del usuario se envía como valor de la consulta, en lugar de
+concatenarlo directamente dentro del SQL.
+
+Para buscar texto se utiliza CHARINDEX:
+
+  CHARINDEX(@consulta, marca) > 0
+
+Esta condición comprueba si el texto buscado aparece en la marca. Se hacen
+comprobaciones similares para categoría, modelo y descripción.
+
+La función devuelve resultado.recordset, que contiene las filas encontradas.
+El asistente utiliza esos datos para formular una respuesta resumida.
+
+6. ESPECIFICACIONES Y REGISTRO: especificaciones.js
+----------------------------------------------------
+
+La función consultarEspecificaciones(idProducto) recibe el ID de un producto.
+Primero comprueba que sea un número entero positivo:
+
+  if (!Number.isInteger(idProducto) || idProducto < 1) {
+    throw new Error('El identificador del producto debe ser un número entero positivo.');
+  }
+
+Después verifica que el producto exista. Si existe, realiza dos operaciones:
+1. Inserta un registro en consultados.
+2. Consulta los datos del producto y sus especificaciones.
+
+El registro se realiza con:
+
+  INSERT INTO dbo.consultados (idproducto)
+  VALUES (@idProducto);
+
+No se envía la fecha porque la tabla tiene SYSDATETIME() como valor
+predeterminado. Luego se utiliza un LEFT JOIN entre productos y
+especificaciones para obtener marca, modelo y datos técnicos asociados.
+
+Es importante distinguir los dos procesos:
+- Buscar un producto consulta productos.
+- Solicitar datos técnicos ejecuta consultarEspecificaciones() y crea un
+  registro en consultados.
+
+7. INFORMACIÓN DE COMPRA: compras.js
+------------------------------------
+
+El archivo compras.js contiene el arreglo solicitado por la tarea:
+
+  export const informacionCompra = [
+    { tema: 'Pasos de compra', respuesta: '...' },
+    { tema: 'Métodos de pago', respuesta: '...' }
+  ];
+
+Cada objeto contiene un tema y la información que el asistente puede usar
+para responder. Actualmente se incluyen datos de ejemplo sobre pasos de
+compra, métodos de pago y envíos o entregas.
+
+La aplicación todavía no procesa pagos ni completa compras reales. El arreglo
+indica ese límite en vez de afirmar que se realizó una transacción.
+
+8. LÓGICA DEL CHATBOT: asistente.js
+-----------------------------------
+
+asistente.js conecta el modelo de Foundry con las funciones de la tienda.
+
+8.1. Configuración del cliente
+
+Primero se leen las variables:
+
+  const { OPENAI_BASE_URL, OPENAI_API_KEY, OPENAI_MODEL } = process.env;
+
+Después se crea el cliente:
+
+  const cliente = new OpenAI({
+    baseURL: OPENAI_BASE_URL,
+    apiKey: OPENAI_API_KEY
+  });
+
+La URL base identifica el servicio, la clave permite la autenticación y
+OPENAI_MODEL indica el despliegue que se va a utilizar.
+
+8.2. Lista negra
+
+La lista negra está definida como un arreglo:
+
+  const terminosInadecuados = ['muerte', 'armas', 'alcohol'];
+
+La función contieneTerminoInadecuado() convierte el mensaje a minúsculas y
+recorre la lista. Si encuentra un término, devuelve un mensaje de rechazo
+antes de llamar al modelo.
+
+8.3. Instrucciones del asistente
+
+La variable instrucciones explica al modelo:
+- Cómo saludar y mantener un tono amable.
+- Qué temas puede atender y cómo responder ante preguntas fuera de la tienda.
+- Cuándo consultar productos y cómo responder de forma resumida.
+- Cuándo ofrecer y consultar datos técnicos.
+- Cómo utilizar la información de compra.
+
+Las instrucciones orientan al modelo, aunque sus respuestas pueden variar.
+La lista negra se comprueba directamente con código.
+
+8.4. Herramientas o function calling
+
+El arreglo herramientas describe al modelo las funciones que puede solicitar:
+
+  buscar_productos
+  consultar_especificaciones
+
+Cada herramienta define su nombre, propósito, parámetros y tipos de datos.
+Por ejemplo, para consultar especificaciones, el modelo debe proporcionar
+id_producto.
+
+El modelo solicita una función, pero quien realmente la ejecuta es el
+programa JavaScript.
+
+8.5. Función crearAsistente()
+
+crearAsistente() crea una conversación independiente. Dentro guarda:
+
+  let ultimaRespuestaId;
+  let ofertaDetallesPendiente = false;
+
+ultimaRespuestaId se envía en previous_response_id para mantener el contexto
+de la conversación con el modelo. ofertaDetallesPendiente ayuda a reconocer
+respuestas como “sí, por favor” cuando el asistente acaba de ofrecer datos
+técnicos.
+
+8.6. Ciclo de una pregunta
+
+Cuando llega un mensaje, el asistente:
+1. Revisa la lista negra.
+2. Identifica si el cliente solicita o acepta ver datos técnicos.
+3. Envía el mensaje y las herramientas al modelo con cliente.responses.create().
+4. Revisa si el modelo solicitó alguna función.
+5. Ejecuta la función correspondiente.
+6. Devuelve el resultado al modelo.
+7. Recibe y entrega la respuesta final al cliente.
+
+El ciclo tiene un máximo de cinco intentos para evitar que el modelo solicite
+funciones indefinidamente.
+
+8.7. Selección del mensaje final
+
+En una prueba, el servicio devolvió dos mensajes finales iguales. La propiedad
+output_text reúne el texto de todos los mensajes y los mostraba concatenados.
+Para evitarlo, el código recorre respuesta.output, identifica los elementos de
+tipo message y conserva el texto del último mensaje. Dentro de ese mensaje
+recorre sus bloques de tipo output_text y une su contenido.
+
+Esta decisión evita repetir los dos mensajes iguales observados en la prueba.
+Si un modelo devolviera varios mensajes finales diferentes y todos fueran
+necesarios, habría que revisar esta lógica; actualmente se muestra el último.
+
+8.8. Autorización de datos técnicos
+
+El programa revisa si el cliente pidió especificaciones, características o
+un dato técnico, o si aceptó una oferta pendiente. Solo entonces ejecuta la
+función consultarEspecificaciones. Cuando el cliente pide datos técnicos,
+se consulta la tabla especificaciones y se registra la visita en consultados.
+
+El reconocimiento de estas expresiones usa palabras y afirmaciones concretas;
+no identifica todas las formas posibles de pedir lo mismo. Conviene probar
+frases reales y ampliar la lógica si alguna forma válida no se reconoce.
+
+9. SERVIDOR WEB: server.js
+--------------------------
+
+server.js crea el servidor con Express:
+
+  const app = express();
+
+Esta línea permite interpretar mensajes en formato JSON:
+
+  app.use(express.json({ limit: '16kb' }));
+
+Express también publica los archivos de la carpeta public. Por eso, al entrar
+a http://localhost:3000, el navegador recibe la página, sus estilos y su
+JavaScript.
+
+La ruta principal del chatbot es:
+
+  app.post('/api/chat', async (req, res) => {
+    // Procesamiento del mensaje
+  });
+
+Recibe mensaje, que es lo escrito por el cliente, y sesion, que identifica
+la conversación. El servidor valida los datos, obtiene o crea un asistente
+para esa sesión y devuelve la respuesta en JSON.
+
+Las conversaciones se almacenan en memoria mediante un Map. Al recargar la
+página se inicia una sesión nueva; si se reinicia el servidor, se pierde el
+contexto que estaba en memoria.
+
+10. INTERFAZ WEB: CARPETA public
+---------------------------------
+
+10.1. public/index.html
+
+Define el encabezado, el área de mensajes, el campo para escribir, el botón
+de envío y el área de estado. También carga el CSS y el JavaScript:
+
+  <link rel="stylesheet" href="/estilos.css">
+  <script src="/chat.js" defer></script>
+
+El atributo defer indica que el script se ejecutará después de que el
+navegador procese el HTML.
+
+10.2. public/estilos.css
+
+Controla la presentación: colores oscuros, distribución del chat, burbujas
+diferentes para cliente y asistente, apariencia del formulario y adaptación
+a pantallas pequeñas. No realiza consultas ni conversa con el modelo.
+
+10.3. public/chat.js
+
+Controla la interacción del navegador. Al abrir la página crea un identificador:
+
+  const sesion = crypto.randomUUID();
+
+Cuando el cliente envía un mensaje:
+1. Evita que el formulario recargue la página con preventDefault().
+2. Muestra el mensaje del cliente.
+3. Envía una petición POST a /api/chat mediante fetch.
+4. Recibe la respuesta del servidor.
+5. Agrega la respuesta al área de conversación.
+
+La petición tiene esta estructura:
+
+  fetch('/api/chat', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ mensaje, sesion })
+  });
+
+Para mostrar el contenido usa textContent, de modo que la respuesta se inserta
+como texto.
+
+11. VERSIÓN DE TERMINAL: chatbot.js
+-----------------------------------
+
+chatbot.js permite usar el mismo asistente sin abrir el navegador. Utiliza
+readline para leer lo que escribe el usuario:
+
+  const mensaje = await terminal.question('\nTú: ');
+
+Después envía el mensaje a la función creada por crearAsistente() y muestra
+la respuesta. La conversación continúa en un ciclo hasta que el usuario
+escribe salir. Al finalizar se cierra la terminal y la conexión SQL.
+
+12. ARCHIVOS DE PRUEBA
+----------------------
+
+- probar-productos.js: prueba la búsqueda de productos en SQL Server.
+- probar-especificaciones.js: consulta los detalles por ID; esta prueba
+  también registra la consulta.
+- probar-foundry.js: comprueba la conexión con el modelo de Foundry mediante
+  una respuesta sencilla.
+
+Estos archivos ayudan a identificar si un problema está en la base de datos
+o en la conexión con Foundry, sin probar toda la interfaz.
+
+13. EJEMPLO COMPLETO DEL FUNCIONAMIENTO
+---------------------------------------
+
+Cliente: “¿Tienen el Logitech M90?”
+
+1. public/chat.js toma el mensaje y lo envía a /api/chat.
+2. server.js recibe el JSON y lo pasa a la conversación correspondiente.
+3. asistente.js comprueba la lista negra y envía el mensaje al modelo.
+4. El modelo solicita la herramienta buscar_productos.
+5. productos.js consulta la tabla productos.
+6. El resultado vuelve a asistente.js.
+7. El modelo redacta una respuesta breve con el producto y su precio.
+8. El servidor devuelve la respuesta y chat.js la muestra.
+
+Cliente: “Sí, quiero ver sus datos técnicos”.
+
+1. El asistente interpreta que el cliente solicitó las especificaciones.
+2. El modelo solicita consultar_especificaciones con el ID del producto.
+3. especificaciones.js registra la consulta en consultados.
+4. La misma función obtiene los datos de especificaciones.
+5. El modelo recibe los datos y los presenta al cliente.
+
+Así se cumplen las funciones principales de búsqueda, consulta técnica y
+registro, manteniendo separados la interfaz, el servidor, el modelo y la
+base de datos.
+
+14. ALCANCE Y PUNTOS PARA LA EXPOSICIÓN
+---------------------------------------
+
+El proyecto muestra una simulación de tienda con datos ficticios. El modelo
+interpreta la conversación y las funciones consultan SQL Server. El programa
+no realiza pagos ni completa pedidos; la información de compras es orientativa.
+
+El filtro de términos compara fragmentos sin distinguir mayúsculas de
+minúsculas. Por ello también puede encontrar un término dentro de una palabra
+más larga. La restricción de temas ajenos se basa en instrucciones al modelo y
+puede requerir más pruebas y controles para un sistema real.
+
+La tabla consultados registra acceso a datos técnicos, no ventas ni abandono
+de carritos. Para medir esas métricas habría que integrar los eventos reales
+del sistema de comercio electrónico.
+
+Para mostrarlo en una exposición: primero iniciar SQL Server, después ejecutar
+npm start, abrir localhost:3000, consultar un producto y pedir sus datos
+técnicos. Finalmente mostrar el registro con SELECT * FROM consultados.

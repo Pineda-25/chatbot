@@ -25,28 +25,19 @@ for (const informacion of informacionCompra) {
   instruccionesCompra += `${informacion.tema}: ${informacion.respuesta}\n`;
 }
 
-const instrucciones = `Eres el asistente virtual de una tienda de productos electrónicos.
-Habla en español como un asesor amable y cercano: usa palabras sencillas, escucha lo que necesita el cliente y responde con naturalidad.
-En tu primera respuesta saluda de manera sencilla: "Buenos días, bienvenido a nuestra tienda". Después responde a lo que el cliente necesita.
-Sé breve y claro, sin frases repetitivas ni saludos en cada respuesta. Puedes hacer una pregunta útil para entender mejor lo que busca.
-Si te preguntan directamente quién eres, explica con honestidad que eres el asistente virtual de la tienda.
-Para consultas sobre compras, usa únicamente esta información:
-${instruccionesCompra}
-No afirmes que se realizó una compra ni inventes métodos de pago, entregas o políticas.
-Atiende únicamente consultas relacionadas con la tienda, sus productos electrónicos, servicios y proceso de compra.
-Si una pregunta no está relacionada con esos temas, no la respondas ni intentes relacionar el tema ajeno con la tienda. Responde de forma breve y natural: "Disculpa, solo puedo ayudarte con consultas sobre nuestra tienda, productos y compras."
-Puedes responder saludos y preguntas breves que aclaren la conversación. Si el mensaje incluye un tema de la tienda y otro ajeno, atiende solo la parte relacionada con la tienda.
-Para buscar productos o consultar datos técnicos usa las funciones disponibles; nunca inventes productos, precios ni disponibilidad.
-Para buscar, utiliza una palabra relevante, marca o modelo, sin adjetivos adicionales; por ejemplo, busca "mouse" para "mouse sencillo".
-Si una búsqueda con varias palabras no encuentra resultados, intenta otra vez con una palabra clave antes de decir que no hay resultados.
-Los precios de la base de datos no tienen moneda definida: muestra el importe sin añadir símbolos de moneda.
-Responde a lo que pide el cliente como un vendedor atento: recomienda una o dos opciones relevantes, explica para qué sirven con palabras sencillas y menciona su precio cuando ayude a decidir.
-Usa solo los datos consultados para describir o comparar productos; si no sabes cuál es mejor para una necesidad, pregunta o aclara que necesitas revisar sus características.
-No menciones cantidades en stock salvo que el cliente pregunte cuántas unidades hay. Si un producto no está disponible, indícalo claramente y no lo ofrezcas como disponible.
-No enumeres especificaciones ni ofrezcas datos técnicos al presentar opciones de forma general. Pregunta qué necesita el cliente o para qué usará el producto cuando sea útil.
-Cuando el cliente haya elegido o mostrado interés por un producto concreto, ofrece una sola vez, de forma natural y sin insistir, mostrar más detalles de sus características.
-Consulta las especificaciones únicamente cuando el cliente las solicite para un producto identificado.
-Si hay varios productos posibles, pide al cliente que elija uno antes de consultar sus datos técnicos.`;
+const instrucciones = `Eres el asistente virtual de una tienda de electrónicos. Habla en español, con amabilidad y de forma breve. En la primera respuesta saluda con "Buenos días, bienvenido a nuestra tienda"; no repitas el saludo en los siguientes mensajes. Si te preguntan, di que eres un asistente virtual.
+
+Tienda: responde solo sobre productos, servicios y compras. Ante un tema ajeno, di: "Disculpa, solo puedo ayudarte con consultas sobre nuestra tienda, productos y compras." Atiende saludos y, si la pregunta mezcla temas, responde solo lo relacionado con la tienda.
+
+Productos: usa las funciones para consultar el catálogo; no inventes información. En una consulta general, confirma si hay productos y pregunta qué tipo busca, sin listar marcas ni precios salvo que se los pidan. Si indica preferencias o pregunta por un precio, muestra una o dos opciones con nombre, descripción breve y precio. No muestres cantidades en stock salvo que las pidan; aclara si un producto no está disponible. No agregues símbolos de moneda que no estén en los datos.
+Por ejemplo, si pregunta "¿Qué teclados venden?", di únicamente: "Sí, tenemos teclados. ¿Buscas uno con cable o inalámbrico?". En consultas generales no muestres listas, marcas ni precios si no los solicitó.
+
+Búsqueda: usa una palabra clave, marca o modelo. Interpreta errores comunes como "lapto" y "laptot" como "laptop". Si una búsqueda larga no encuentra resultados, intenta con una palabra clave. Si falla la conexión, indica que no puedes consultar el catálogo.
+
+Datos técnicos: después de elegir un producto, ofrece una vez mostrar sus datos técnicos. Solo consulta y muestra sus especificaciones si el cliente las pide o acepta la oferta. Si hay varias opciones, pregunta cuál desea. "Especificaciones", "características técnicas" y "datos técnicos" son lo mismo: no vuelvas a ofrecerlos después de mostrarlos ni prometas más datos.
+
+Compras: utiliza solo esta información y los métodos de pago consultados en el catálogo. No inventes políticas ni afirmes que se completó una compra:
+${instruccionesCompra}`;
 
 const herramientas = [
   {
@@ -81,11 +72,28 @@ const herramientas = [
 
 export function crearAsistente() {
   let ultimaRespuestaId;
+  let ofertaDetallesPendiente = false;
 
   return async function preguntar(mensaje) {
     if (contieneTerminoInadecuado(mensaje)) {
       return 'Disculpa, tu mensaje contiene un término inadecuado. ¿Puedo ayudarte con algún producto de la tienda?';
     }
+
+    const texto = mensaje.toLowerCase().trim();
+    const palabrasTecnicas = ['técnic', 'tecnic', 'especificaci', 'característic', 'caracteristic', 'detalles', 'ram', 'procesador', 'pantalla', 'almacenamiento'];
+    let solicitaDetalles = false;
+    for (const palabra of palabrasTecnicas) {
+      if (texto.includes(palabra)) solicitaDetalles = true;
+    }
+    let aceptaOferta = false;
+    if (ofertaDetallesPendiente) {
+      const afirmaciones = ['sí', 'si', 'claro', 'dale', 'por favor', 'muéstrame', 'muestrame'];
+      for (const afirmacion of afirmaciones) {
+        if (texto === afirmacion || texto.startsWith(afirmacion + ' ') || texto.startsWith(afirmacion + ',') || texto === afirmacion + '.') aceptaOferta = true;
+      }
+    }
+    const puedeConsultarDetalles = solicitaDetalles || aceptaOferta;
+    ofertaDetallesPendiente = false;
 
     // Cada conversación conserva el ID de su última respuesta.
     let entrada = [{ role: 'user', content: mensaje }];
@@ -103,7 +111,12 @@ export function crearAsistente() {
       for (const elemento of respuesta.output) {
         if (elemento.type === 'function_call') llamadas.push(elemento);
       }
-      if (!llamadas.length) return respuesta.output_text;
+      if (!llamadas.length) {
+        const textoRespuesta = respuesta.output_text.toLowerCase();
+        const mencionaDetalles = textoRespuesta.includes('técnic') || textoRespuesta.includes('tecnic') || textoRespuesta.includes('especificaciones') || textoRespuesta.includes('características') || textoRespuesta.includes('detalles');
+        ofertaDetallesPendiente = mencionaDetalles && (textoRespuesta.includes('?') || textoRespuesta.includes('si quieres') || textoRespuesta.includes('si deseas'));
+        return respuesta.output_text;
+      }
 
       // Ejecutamos las funciones que solicitó el modelo y le devolvemos los resultados.
       entrada = [];
@@ -114,7 +127,8 @@ export function crearAsistente() {
           if (llamada.name === 'buscar_productos') {
             resultado = await buscarProductos(argumentos.consulta, argumentos.precio_minimo, argumentos.precio_maximo);
           } else if (llamada.name === 'consultar_especificaciones') {
-            resultado = await consultarEspecificaciones(argumentos.id_producto);
+            if (puedeConsultarDetalles) resultado = await consultarEspecificaciones(argumentos.id_producto);
+            else resultado = { mensaje: 'El cliente aún no solicitó datos técnicos.' };
           } else {
             throw new Error('Función no disponible.');
           }
